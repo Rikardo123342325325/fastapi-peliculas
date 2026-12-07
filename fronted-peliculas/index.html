@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Catálogo de Películas - FastAPI</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 900px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      background: #f0f2f5;
+      color: #1f2937;
+    }
+    h1 { text-align: center; color: #111827; }
+    section {
+      background: #ffffff;
+      padding: 1.5rem;
+      border-radius: 10px;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+    }
+    h2 { margin-top: 0; font-size: 1.15rem; color: #1d4ed8; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 0.6rem;
+      margin-bottom: 0.8rem;
+    }
+    input {
+      width: 100%;
+      padding: 0.55rem;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.95rem;
+    }
+    button {
+      padding: 0.55rem 1rem;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      margin-right: 0.4rem;
+    }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #059669; }
+    button.secondary:hover { background: #047857; }
+    button.edit { background: #d97706; padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+    button.delete { background: #dc2626; padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+    .status {
+      margin-top: 0.7rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      background: #eff6ff;
+      color: #1e40af;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+    th, td { border-bottom: 1px solid #e5e7eb; padding: 0.65rem; text-align: left; font-size: 0.92rem; }
+    th { background: #f9fafb; }
+    small { color: #6b7280; display: block; margin-bottom: 0.6rem; }
+  </style>
+</head>
+<body>
+
+  <h1>Catálogo de Películas (FastAPI + JWT)</h1>
+
+  <!-- 1. INICIAR SESIÓN -->
+  <section>
+    <h2>1. Autenticación (POST /login)</h2>
+    <div class="grid">
+      <input type="email" id="email" placeholder="Correo electrónico" value="briandevita16@gmail.com">
+      <input type="password" id="password" placeholder="Contraseña" value="123">
+    </div>
+    <button onclick="login()">Iniciar Sesión (Obtener JWT)</button>
+    <div id="authStatus" class="status">Estado: Sin token (inicia sesión para consultar /movies)</div>
+  </section>
+
+  <!-- 2. CREAR / ACTUALIZAR -->
+  <section>
+    <h2>2. Registrar o Actualizar Película (POST / PUT)</h2>
+    <small>Reglas de validación: Título (5-60 caracteres), Sinopsis (15-60 caracteres), Rating (1 a 10), Categoría (3-30 caracteres).</small>
+    <div class="grid">
+      <input type="number" id="movieId" placeholder="ID (solo para actualizar)">
+      <input type="text" id="title" placeholder="Título (mín. 5 letras)">
+      <input type="text" id="overview" placeholder="Sinopsis (mín. 15 letras)">
+      <input type="number" id="year" placeholder="Año (ej. 2024)" value="2024">
+      <input type="number" step="0.1" id="rating" placeholder="Rating (1 - 10)" value="8.5">
+      <input type="text" id="category" placeholder="Categoría (mín. 3 letras)">
+    </div>
+    <button onclick="createMovie()">Crear Película (POST)</button>
+    <button class="secondary" onclick="updateMovie()">Actualizar por ID (PUT)</button>
+  </section>
+
+  <!-- 3. LISTADO, FILTRO Y ELIMINACIÓN -->
+  <section>
+    <h2>3. Películas Registradas (GET / DELETE)</h2>
+    <div class="grid">
+      <input type="text" id="filterCategory" placeholder="Filtrar por categoría (opcional)">
+    </div>
+    <button onclick="getMovies()">Ver Todas (Requiere JWT)</button>
+    <button class="secondary" onclick="filterByCategory()">Buscar por Categoría</button>
+
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Título</th>
+          <th>Sinopsis</th>
+          <th>Año</th>
+          <th>Rating</th>
+          <th>Categoría</th>
+          <th>Acciones</th>
+        </tr>
+      </thead>
+      <tbody id="moviesTable"></tbody>
+    </table>
+  </section>
+
+  <script>
+    const API_URL = "https://fastapi-peliculas-smkm.onrender.com";
+    let token = "";
+
+    async function login() {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+
+      try {
+        const res = await fetch(`${API_URL}/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+
+        if (res.ok && data.token) {
+          token = data.token;
+          document.getElementById("authStatus").textContent = "Estado: Autenticado correctamente (Token JWT activo)";
+          getMovies();
+        } else {
+          document.getElementById("authStatus").textContent = "Error: " + (data.detail || "Credenciales inválidas");
+        }
+      } catch (err) {
+        alert("Error de conexión con Render: " + err.message);
+      }
+    }
+
+    function renderTable(movies) {
+      const tbody = document.getElementById("moviesTable");
+      tbody.innerHTML = "";
+      movies.forEach(m => {
+        tbody.innerHTML += `
+          <tr>
+            <td>${m.id}</td>
+            <td>${m.title}</td>
+            <td>${m.overview}</td>
+            <td>${m.year}</td>
+            <td>${m.rating}</td>
+            <td>${m.category}</td>
+            <td>
+              <button class="edit" onclick='fillForm(${JSON.stringify(m)})'>Editar</button>
+              <button class="delete" onclick="deleteMovie(${m.id})">Eliminar</button>
+            </td>
+          </tr>
+        `;
+      });
+    }
+
+    function fillForm(movie) {
+      document.getElementById("movieId").value = movie.id;
+      document.getElementById("title").value = movie.title;
+      document.getElementById("overview").value = movie.overview;
+      document.getElementById("year").value = movie.year;
+      document.getElementById("rating").value = movie.rating;
+      document.getElementById("category").value = movie.category;
+    }
+
+    async function getMovies() {
+      if (!token) return alert("Primero inicia sesión para obtener tu token JWT.");
+
+      const res = await fetch(`${API_URL}/movies`, {
+        headers: { "Authorization": `Bearer ${token}` }
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        renderTable(data);
+      } else {
+        alert("Error al consultar películas: " + JSON.stringify(data));
+      }
+    }
+
+    async function filterByCategory() {
+      const category = document.getElementById("filterCategory").value.trim();
+      if (!category) return alert("Escribe una categoría para buscar.");
+
+      const res = await fetch(`${API_URL}/movies/?category=${encodeURIComponent(category)}`);
+      const data = await res.json();
+
+      if (res.ok) {
+        renderTable(data);
+      } else {
+        alert(data.message || "No se encontraron películas en esa categoría.");
+      }
+    }
+
+    function getFormPayload() {
+      return {
+        title: document.getElementById("title").value,
+        overview: document.getElementById("overview").value,
+        year: Number(document.getElementById("year").value),
+        rating: Number(document.getElementById("rating").value),
+        category: document.getElementById("category").value
+      };
+    }
+
+    async function createMovie() {
+      const res = await fetch(`${API_URL}/movies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(getFormPayload())
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        alert(data.message);
+        if (token) getMovies();
+      } else {
+        alert("Error de validación: " + JSON.stringify(data.detail || data));
+      }
+    }
+
+    async function updateMovie() {
+      const id = document.getElementById("movieId").value;
+      if (!id) return alert("Selecciona 'Editar' en la tabla o escribe el ID de la película.");
+
+      const res = await fetch(`${API_URL}/movies/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(getFormPayload())
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        alert(data.message);
+        if (token) getMovies();
+      } else {
+        alert("Error al actualizar: " + JSON.stringify(data.detail || data.message));
+      }
+    }
+
+    async function deleteMovie(id) {
+      const res = await fetch(`${API_URL}/movies/${id}`, {
+        method: "DELETE"
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        alert(data.message);
+        if (token) getMovies();
+      } else {
+        alert("Error al eliminar: " + JSON.stringify(data));
+      }
+    }
+  </script>
+</body>
+</html>
